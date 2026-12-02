@@ -1,6 +1,6 @@
 // hooks.js — All Foundry hook registrations
 
-import { getMerchantData } from "./data.js";
+import { getMerchantData, setMerchantData } from "./data.js";
 import { openMerchantSheet, _openSheets } from "./store.js";
 import { registerSocketlib } from "./socket.js";
 import { MerchantSheetAdapter } from "./adapter.js";
@@ -113,6 +113,29 @@ async function createMerchantActor(folder) {
   });
   openMerchantSheet(actor);
 }
+
+// ─── World item updated — sync icon into any merchant inventory ──────────────
+
+Hooks.on("updateItem", async (item, changes) => {
+  if (!game.user.isGM) return;                     // GM only — they own the flag
+  const uuid = item.uuid;
+
+  for (const actor of game.actors) {
+    const data = getMerchantData(actor);
+    if (!data?.items?.length) continue;
+    const entry = data.items.find(i => i.uuid === uuid);
+    if (!entry) continue;
+
+    entry.img = changes.img;
+    await setMerchantData(actor, data);
+
+    // Re-render if the sheet is open
+    const sheet = _openSheets.get(actor.id);
+    if (sheet?.rendered) sheet.render();
+
+    console.log(`Merchant Sheet | Synced icon for "${item.name}" in ${actor.name}`);
+  }
+});
 
 const _dialogObserver = new MutationObserver(mutations => {
   for (const mutation of mutations) {
