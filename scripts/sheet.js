@@ -274,7 +274,7 @@ export class MerchantSheet extends foundry.applications.api.ApplicationV2 {
 
     return `
       <div class="merchant-item" data-item-id="${item.id}" ${outOfStock ? 'style="opacity:0.5"' : ''}>
-        <img src="${item.img || "icons/svg/item-bag.svg"}" alt="${item.name}">
+        <img src="${item.img || "icons/svg/item-bag.svg"}" alt="${item.name}" class="item-icon" data-item-id="${item.id}" style="cursor:${this._isGM ? 'pointer' : 'default'};" title="${this._isGM ? 'Click to change icon' : ''}">
         <span class="item-name">${item.name}</span>
         ${(getSetting("enableQuantity") || this._isGM) ? `<span class="item-qty">${qty === "∞" ? "∞" : `×${qty}`}</span>` : ""}
         <span class="item-price">${price} ${currency}</span>
@@ -428,6 +428,8 @@ export class MerchantSheet extends foundry.applications.api.ApplicationV2 {
         btn.addEventListener("click", e => { e.stopPropagation(); this._editQty(btn.dataset.itemId); }));
       el.querySelectorAll(".refresh-icon").forEach(btn =>
         btn.addEventListener("click", e => { e.stopPropagation(); this._refreshItemIcon(btn.dataset.itemId); }));
+      el.querySelectorAll("img.item-icon").forEach(img =>
+        img.addEventListener("click", e => { e.stopPropagation(); this._pickItemIcon(img.dataset.itemId); }));
       el.querySelectorAll(".delete").forEach(btn =>
         btn.addEventListener("click", e => { e.stopPropagation(); this._removeItem(btn.dataset.itemId); }));
       el.querySelector("#ms-close-item")?.addEventListener("click", () => this.closeItemPanel());
@@ -581,6 +583,29 @@ export class MerchantSheet extends foundry.applications.api.ApplicationV2 {
     item.quantity = result;
     await setMerchantData(this.actor, data);
     this._syncAndRender();
+  }
+
+  async _pickItemIcon(itemId) {
+    const data = getMerchantData(this.actor);
+    const item = data.items.find(i => i.id === itemId);
+    if (!item) return;
+
+    const picker = new FilePicker({
+      type:     "image",
+      current:  item.img || "",
+      callback: async path => {
+        item.img = path;
+        // Also update the world item if we have a UUID
+        if (item.uuid) {
+          const doc = await fromUuid(item.uuid).catch(() => null);
+          if (doc) await doc.update({ img: path });
+        }
+        await setMerchantData(this.actor, data);
+        this._syncAndRender();
+        ui.notifications.info(`Merchant Sheet: Icon updated for "${item.name}".`);
+      },
+    });
+    picker.render(true);
   }
 
   async _refreshItemIcon(itemId) {
