@@ -392,7 +392,7 @@ export class MerchantSheet extends foundry.applications.api.ApplicationV2 {
 
     // Item double-click — open item sheet on all screens
     el.querySelectorAll(".merchant-item").forEach(row => {
-      row.addEventListener("dblclick", e => {
+      row.addEventListener("dblclick", async e => {
         if (e.target.closest(".item-controls")) return;
         const data = getMerchantData(this.actor);
         const item = data.items.find(i => i.id === row.dataset.itemId);
@@ -401,6 +401,7 @@ export class MerchantSheet extends foundry.applications.api.ApplicationV2 {
         this._showItemCard(item);
         // Broadcast to all other clients if sync is enabled
         if (this._isGM && getSetting("syncItemView")) {
+          await this._shareWithPlayers([item]);
           emitToAll("showItem", { actorId: this.actor.id, itemId: item.id });
         }
       });
@@ -475,6 +476,21 @@ export class MerchantSheet extends foundry.applications.api.ApplicationV2 {
   }
 
   // ─── Item card ────────────────────────────────────────────────────────────────
+
+  // World items (e.g. made by Markdown Importer) default to no player access, and
+  // Foundry refuses to open an item sheet below Limited. Raise them to Observer so
+  // players can view them. Compendium items are already viewable and are skipped.
+  async _shareWithPlayers(items) {
+    if (!this._isGM) return;
+    const OBSERVER = CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER;
+    for (const item of items) {
+      if (!item.uuid?.startsWith("Item.")) continue;
+      const doc = await fromUuid(item.uuid).catch(() => null);
+      if (!doc || doc.pack || doc.parent) continue;
+      if ((doc.ownership?.default ?? 0) >= OBSERVER) continue;
+      await doc.update({ "ownership.default": OBSERVER });
+    }
+  }
 
   async _findItemDoc(item) {
     if (item.uuid) {
@@ -787,7 +803,8 @@ export class MerchantSheet extends foundry.applications.api.ApplicationV2 {
     emitToAll("syncShop", { actorId: this.actor.id });
   }
 
-  _broadcastToAll() {
+  async _broadcastToAll() {
+    await this._shareWithPlayers(getMerchantData(this.actor).items ?? []);
     emitToAll("openMerchant", { actorId: this.actor.id });
     ui.notifications.info("Merchant Sheet: Shop shown to all players.");
   }
